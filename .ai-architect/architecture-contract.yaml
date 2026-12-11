@@ -1,0 +1,157 @@
+schema_version: 1.0.0
+revision: 1
+scope: trade-journal-platform
+architecture_style: modular-monolith-with-ports-and-adapters
+quality_attributes:
+  - name: financial-correctness
+    priority: 1
+    rationale: Imported executions and derived metrics must be reproducible and auditable.
+    measurable_signal: Golden financial fixtures pass for every calculation version and import replay.
+  - name: tenant-isolation
+    priority: 2
+    rationale: Trading records, notes, attachments, and sharing grants are private workspace data.
+    measurable_signal: Cross-tenant API, database, RPC, realtime, and storage tests deny access.
+  - name: maintainability
+    priority: 3
+    rationale: A broad product surface must evolve without coupling every feature to infrastructure.
+    measurable_signal: Automated dependency checks enforce declared module interfaces.
+  - name: reliable-ingestion
+    priority: 4
+    rationale: Duplicate or partial imports would corrupt reports and user trust.
+    measurable_signal: Import jobs are idempotent, resumable, traceable, and dead-letter failed work.
+components:
+  - id: web
+    responsibility: Present the responsive journal UI and manage user interaction state
+    owns_data: []
+    public_interfaces:
+      - http-client
+  - id: identity-tenancy
+    responsibility: Own workspaces, memberships, roles, sessions, and scoped sharing grants
+    owns_data:
+      - workspaces
+      - memberships
+      - sharing-grants
+    public_interfaces:
+      - identity-service
+  - id: execution-ledger
+    responsibility: Own accounts, immutable source executions, trade reconstruction, and calculation versions
+    owns_data:
+      - trading-accounts
+      - executions
+      - reconstructed-trades
+      - calculation-versions
+    public_interfaces:
+      - ledger-service
+  - id: ingestion
+    responsibility: Acquire, validate, normalize, deduplicate, reconcile, and commit imported trading data
+    owns_data:
+      - import-runs
+      - staged-import-rows
+      - source-lineage
+    public_interfaces:
+      - ingestion-service
+  - id: journal
+    responsibility: Own notes, attachments, tags, strategies, playbook rules, and progress checks
+    owns_data:
+      - notes
+      - attachments
+      - tags
+      - strategies
+      - progress-rules
+    public_interfaces:
+      - journal-service
+  - id: analytics
+    responsibility: Produce read-only dashboards, reports, and aggregates from versioned ledger facts
+    owns_data:
+      - report-snapshots
+      - daily-aggregates
+    public_interfaces:
+      - analytics-service
+  - id: worker
+    responsibility: Execute durable imports, recomputation, report, notification, and later replay or AI jobs
+    owns_data:
+      - jobs
+      - job-attempts
+    public_interfaces:
+      - job-handler
+external_boundaries:
+  - id: supabase
+    responsibility: Provide PostgreSQL, authentication, private storage, and scoped realtime infrastructure
+  - id: broker-and-file-sources
+    responsibility: Provide user-authorized trade and execution data
+  - id: market-data-provider
+    responsibility: Provide licensed historical data for replay and backtesting
+  - id: ai-provider
+    responsibility: Analyze minimized authorized context without becoming a financial source of truth
+dependency_rules:
+  - source: web
+    target: execution-ledger
+    policy: allow-via-interface
+    via_interface: ledger-service
+    rationale: Financial mutations must pass through the Node business API.
+  - source: ingestion
+    target: execution-ledger
+    policy: allow-via-interface
+    via_interface: ledger-service
+    rationale: Normalized imports commit through ledger invariants.
+  - source: analytics
+    target: execution-ledger
+    policy: allow-via-interface
+    via_interface: ledger-service
+    rationale: Reports consume versioned ledger facts without mutating them.
+  - source: journal
+    target: execution-ledger
+    policy: allow-via-interface
+    via_interface: ledger-service
+    rationale: Journal associations reference trades through a stable public contract.
+  - source: worker
+    target: ingestion
+    policy: allow-via-interface
+    via_interface: ingestion-service
+    rationale: Import jobs invoke the ingestion application boundary.
+  - source: ingestion
+    target: broker-and-file-sources
+    policy: allow
+    rationale: Ingestion adapters may read configured external sources.
+  - source: worker
+    target: supabase
+    policy: allow
+    rationale: The worker uses a dedicated least-privilege role for jobs and owned persistence.
+  - source: web
+    target: supabase
+    policy: deny
+    rationale: Business data access must not bypass Node authorization; authentication bootstrap is infrastructure configuration outside module imports.
+  - source: analytics
+    target: ai-provider
+    policy: deny
+    rationale: Financial analytics remain deterministic and provider independent.
+required_practices:
+  - Use workspace ownership and default-deny RLS for every tenant-owned table and private storage object.
+  - Keep raw executions immutable; record corrections, lineage, adapter version, source digest, and audit events.
+  - Use decimal or integer financial representations and persist calculation version, timezone, fees, and currency inputs.
+  - Validate API contracts at runtime and publish a versioned OpenAPI contract to the React client.
+  - Make background handlers idempotent with leases, retries, cancellation, progress, and dead-letter states.
+  - Redact secrets, broker payloads, notes, prompts, and signed URLs from logs and traces.
+prohibited_practices:
+  - Exposing Supabase service-role credentials to the browser or using them for ordinary user requests.
+  - Allowing AI output to mutate executions or become a financial source of truth.
+  - Accepting arbitrary strategy code without an isolated resource-constrained sandbox.
+  - Copying proprietary source code, hidden APIs, branding, layouts, or assets.
+decision_ids:
+  - ADR-001
+unresolved_questions:
+  - id: Q-001
+    question: Which broker and file formats are required for the first release?
+    decision_impact: Determines initial adapters, fixtures, OAuth scopes, and import acceptance criteria.
+    critical: false
+    answer: null
+  - id: Q-002
+    question: Which asset classes and matching rules define the first calculation engine?
+    decision_impact: Determines ledger value objects, golden fixtures, and reconstruction rules.
+    critical: false
+    answer: null
+  - id: Q-003
+    question: Which market-data provider and license will support replay and backtesting?
+    decision_impact: Blocks implementation of licensed replay and backtesting data ingestion.
+    critical: false
+    answer: null
