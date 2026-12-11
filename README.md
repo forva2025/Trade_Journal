@@ -21,6 +21,8 @@ pnpm dev
 
 The web app runs at `http://localhost:5173` and the API at `http://localhost:4000`. Copy `.env.example` to `.env` before connecting a Supabase project.
 
+For complete setup instructions, platform prerequisites, production builds, and troubleshooting, see [Installation and Running](docs/INSTALLATION.md). For local and hosted database workflows, RLS rules, migrations, Auth, Storage, and deployment safety, see the [Supabase Guide](docs/SUPABASE.md).
+
 ## Quality checks
 
 ```bash
